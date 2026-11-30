@@ -1,0 +1,132 @@
+{% extends shell %}{% block title %}KlinikCare AI{% endblock %}{% block main %}
+<div class="mx-auto max-w-4xl">
+  <div class="overflow-hidden rounded-3xl border border-slate-100 bg-white soft-shadow">
+    <header class="flex items-center justify-between gap-3 bg-gradient-to-r from-navy to-teal p-5 text-white">
+      <div class="flex items-center gap-3">
+        <span class="grid h-11 w-11 place-items-center rounded-2xl bg-white/20">{{ icon('sparkle','w-5 h-5') }}</span>
+        <div>
+          <div class="font-bold text-lg">KlinikCare AI Assistant</div>
+          <p class="text-sm text-white/80">Asisten informasi umum. Bukan pengganti tenaga kesehatan.</p>
+        </div>
+      </div>
+      <button id="clearChatBtn" type="button" class="rounded-full bg-white/15 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-white/25">
+        Hapus Riwayat
+      </button>
+    </header>
+
+    <div id="chatMessages" class="flex h-[55vh] flex-col gap-3 overflow-y-auto bg-slate-50/50 p-5"></div>
+
+    <form id="chatForm" class="flex gap-2 border-t border-slate-100 p-4">
+      <input id="chatInput" maxlength="4000" required placeholder="Tulis pertanyaan..." class="min-w-0 flex-1 rounded-full border border-slate-200 px-5 py-3 outline-none focus:border-teal focus:ring-2 focus:ring-teal/20">
+      <button class="rounded-full bg-teal px-6 font-bold text-white hover:bg-teal-700">Kirim</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const form = document.getElementById('chatForm');
+const input = document.getElementById('chatInput');
+const box = document.getElementById('chatMessages');
+const clearBtn = document.getElementById('clearChatBtn');
+
+const STORAGE_KEY = 'klinikcare_ai_chat_{{ current_user.id if current_user.is_authenticated else "guest" }}';
+const WELCOME_MSG = 'Halo! Saya KlinikCare AI. Ada yang bisa saya bantu terkait informasi klinik atau edukasi kesehatan umum?';
+
+// Muat riwayat dari sessionStorage (bertahan saat pindah halaman, hilang saat browser ditutup)
+let chatHistory = [];
+try {
+  chatHistory = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || '[]');
+} catch (_) {
+  chatHistory = [];
+}
+
+function saveHistory() {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(chatHistory));
+  } catch (_) {}
+}
+
+function renderBubble(txt, role) {
+  const d = document.createElement('div');
+  if (role === 'user') {
+    d.className = 'bg-teal text-white ml-auto rounded-tr-sm rounded-2xl p-4 max-w-[88%] text-sm whitespace-pre-wrap';
+  } else if (role === 'error') {
+    d.className = 'bg-rose-50 text-rose-700 rounded-tl-sm rounded-2xl p-4 max-w-[88%] text-sm whitespace-pre-wrap';
+  } else {
+    d.className = 'bg-white shadow-sm rounded-tl-sm rounded-2xl p-4 max-w-[88%] text-sm whitespace-pre-wrap';
+  }
+  d.textContent = txt;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+function initChat() {
+  box.innerHTML = '';
+  renderBubble(WELCOME_MSG, 'assistant');
+  chatHistory.forEach(item => renderBubble(item.text, item.role));
+}
+
+// Hapus riwayat otomatis ketika user menekan tautan/form logout
+document.addEventListener('click', e => {
+  const link = e.target.closest('a[href*="logout"]');
+  if (link) sessionStorage.removeItem(STORAGE_KEY);
+});
+document.addEventListener('submit', e => {
+  if (e.target.action && e.target.action.includes('logout')) {
+    sessionStorage.removeItem(STORAGE_KEY);
+  }
+});
+
+clearBtn.addEventListener('click', () => {
+  chatHistory = [];
+  sessionStorage.removeItem(STORAGE_KEY);
+  initChat();
+});
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const message = input.value.trim();
+  if (!message) return;
+
+  renderBubble(message, 'user');
+  chatHistory.push({ role: 'user', text: message });
+  saveHistory();
+  input.value = '';
+
+  const loading = document.createElement('div');
+  loading.className = 'text-sm text-slate-400';
+  loading.textContent = 'KlinikCare AI sedang mengetik...';
+  box.appendChild(loading);
+  box.scrollTop = box.scrollHeight;
+
+  try {
+    const res = await fetch('/ai/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': document.querySelector('meta[name=csrf-token]').content
+      },
+      body: JSON.stringify({ message })
+    });
+    const data = await res.json();
+    loading.remove();
+
+    if (data.answer) {
+      renderBubble(data.answer, 'assistant');
+      chatHistory.push({ role: 'assistant', text: data.answer });
+      saveHistory();
+    } else {
+      const errMsg = data.error || 'Terjadi kesalahan.';
+      renderBubble(errMsg, 'error');
+    }
+  } catch (err) {
+    loading.remove();
+    renderBubble('Tidak dapat terhubung ke layanan AI.', 'error');
+  }
+});
+
+initChat();
+</script>
+{% endblock %}

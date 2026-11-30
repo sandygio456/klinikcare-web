@@ -1,7 +1,1 @@
-﻿{
-  "functions": {
-    "index.py": {
-      "includeFiles": "app/**"
-    }
-  }
-}
+{"functions":{"index.py":{"includeFiles":"app/**"}}}
